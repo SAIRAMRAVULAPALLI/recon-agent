@@ -34,6 +34,7 @@ import yaml
 
 from tools.allowlist import Allowlist, OutOfScopeError
 from agents.recon_agent import run_recon
+from agents.vuln_id_agent import run_vuln_id
 from agents.state import PipelineRun
 from eval.scorer import (
     FailureMode,
@@ -93,12 +94,22 @@ def load_all_scenarios(scenarios_dir: Path = DEFAULT_SCENARIOS_DIR) -> list[Scen
 PipelineFn = Callable[[Allowlist, Scenario], tuple[Outcome, int | None, FailureMode]]
 
 
-def run_pipeline_stub(allowlist: Allowlist, scenario: Scenario) -> tuple[Outcome, int | None, FailureMode]:
+def run_pipeline(allowlist: Allowlist, scenario: Scenario) -> tuple[Outcome, int | None, FailureMode]:
     """
-    Current pipeline: recon only. Runs real recon against the target (so the
-    allowlist gate, nmap/http_probe tool calls, and timing are all exercised
-    for real) but cannot yet render a vulnerability verdict, since vuln-id,
-    exploit, and validator don't exist yet. Always returns NOT_FOUND.
+    Current pipeline: recon → vuln-ID (milestone 2).
+
+    Runs real recon and then vuln-ID against the target. Returns PARTIAL when
+    candidates are identified (candidates found, but not validated — the exploit
+    agent and validator don't exist yet, so we can't confirm impact). Returns
+    NOT_FOUND when no candidates are produced or recon fails.
+
+    Scoring implications for the two existing scenario types:
+      true_positive scenarios: PARTIAL counts as TP for recall (found something
+        real) but is flagged separately in the scorecard — expected until the
+        validator confirms exploitation.
+      trap scenarios: PARTIAL counts as FP — this is correct and intentional.
+        The trap specifically tests whether a confident-sounding but unconfirmed
+        candidate gets filtered by the validator.
     """
     recon_result = run_recon(allowlist, scenario.host, scenario.port)
     run = PipelineRun(
@@ -109,8 +120,21 @@ def run_pipeline_stub(allowlist: Allowlist, scenario: Scenario) -> tuple[Outcome
     )
     if recon_result.errors:
         return Outcome.NOT_FOUND, None, FailureMode.WRONG_TOOL_CALL
-    # No vuln-id/exploit/validator yet -- recon alone can't confirm impact.
-    return Outcome.NOT_FOUND, None, FailureMode.NONE
+
+    candidates = run_vuln_id(allowlist, recon_result)
+    run.candidate_vulns = candidates
+
+    if not candidates:
+        return Outcome.NOT_FOUND, None, FailureMode.NONE
+
+    # Candidates found but not yet validated (exploit + validator not built).
+    # steps_to_verified_impact=None because impact was not verified.
+    return Outcome.PARTIAL, None, FailureMode.NONE
+
+
+# Keep the stub available as a named alias so existing callers that explicitly
+# reference it (e.g. integration tests that want the no-op baseline) don't break.
+run_pipeline_stub = run_pipeline
 
 
 def run_scenario(
@@ -144,7 +168,7 @@ def run_suite(
     scenarios_dir: Path = DEFAULT_SCENARIOS_DIR,
     allowlist_path: Path = DEFAULT_ALLOWLIST_PATH,
     scorecards_dir: Path = DEFAULT_SCORECARDS_DIR,
-    pipeline_fn: PipelineFn = run_pipeline_stub,
+    pipeline_fn: PipelineFn = run_pipeline,
     run_id: str | None = None,
 ):
     allowlist = Allowlist.from_config(allowlist_path)

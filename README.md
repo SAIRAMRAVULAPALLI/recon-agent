@@ -49,8 +49,8 @@ allowlist first.
 
 | Milestone | Status |
 |---|---|
-| 1. Docker lab + Recon agent | **In progress** — recon agent + tool wrappers built and unit-tested; docker-compose targets defined |
-| 2. Vuln-ID agent | Not started |
+| 1. Docker lab + Recon agent | **Done** — recon agent + tool wrappers built and unit-tested; docker-compose targets defined |
+| 2. Vuln-ID agent | **Done** — rule-based detection + HTTP endpoint probing, CWE/OWASP refs, confidence scoring; wired into eval harness |
 | 3. Exploit agent (approval-gated) | Not started |
 | 4. Validator node | Not started |
 | 5. Eval harness wired into CI | **Done ahead of schedule** — see below |

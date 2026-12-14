@@ -114,4 +114,5 @@ def recon_node(state: dict, *, allowlist: Allowlist) -> dict:
             s.banner for s in result.open_services if s.banner
         ],
         "recon_errors": result.errors,
+        "recon_result": result,  # full object for downstream vuln-id node
     }
