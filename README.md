@@ -50,8 +50,8 @@ allowlist first.
 | Milestone | Status |
 |---|---|
 | 1. Docker lab + Recon agent | **In progress** — recon agent + tool wrappers built and unit-tested; docker-compose targets defined |
-| 2. Vuln-ID agent | Not started |
-| 3. Exploit agent (approval-gated) | **Built** — whitelisted PoC actions + explicit approval gate + allowlist chokepoint, unit-tested; graph wiring deferred until vuln-ID lands |
+| 2. Vuln-ID agent | **Built** — deterministic signature-mapping from recon fingerprints to candidate CWEs + confidence, unit-tested; wired into the graph (`recon → vuln_id`). LLM candidate-generation left as a documented seam |
+| 3. Exploit agent (approval-gated) | **Built** — whitelisted PoC actions + explicit approval gate + allowlist chokepoint, unit-tested; graph wiring still deferred (needs an ApprovalGate injected into the node) |
 | 4. Validator node | Not started |
 | 5. Eval harness wired into CI | **Done ahead of schedule** — see below |
 | 6. React consultant UI | Not started |
@@ -105,3 +105,13 @@ as a CI artifact on every push.
   recall on true-positive scenarios but counts as a false positive on trap
   scenarios, so the pipeline can't learn "partial" as a safe hedge to avoid
   being scored wrong either way.
+- **Vuln-ID proposes; it does not judge.** The vuln-ID agent
+  (`agents/vuln_id_agent.py`) is a deterministic signature mapper (no LLM, no
+  network) and deliberately flags a trap the same as the real vuln — both the
+  genuine Juice Shop SQLi and the trap's look-alike error page yield the same
+  `CWE-89` candidate. Separating them is the exploit PoC's job (it only claims
+  success on a real injected effect) and the validator's, not vuln-ID's. The
+  CWEs it emits are registry-canonical so the exploit whitelist can resolve
+  them; a candidate with no PoC still fails closed downstream. An LLM
+  candidate-generation step is left as a documented seam, same growth path the
+  recon agent already reserves for its probe decision.

@@ -114,4 +114,7 @@ def recon_node(state: dict, *, allowlist: Allowlist) -> dict:
             s.banner for s in result.open_services if s.banner
         ],
         "recon_errors": result.errors,
+        # Structured findings for the vuln-ID node downstream. The primitive
+        # lists above stay as-is so scripts/run_recon.py keeps working.
+        "recon_services": result.open_services,
     }
