@@ -13,6 +13,20 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
+from typing import TypedDict
+
+
+class RunState(TypedDict, total=False):
+    """LangGraph channel state for the milestone-1 recon-only graph.
+
+    total=False: the entry point only sets ``target_host``; the recon node
+    fills in the rest. Later milestones add their own keys here.
+    """
+
+    target_host: str
+    recon_open_ports: list[int]
+    recon_http_fingerprints: list[str]
+    recon_errors: list[str]
 
 
 class ConfidenceLevel(str, Enum):

@@ -62,3 +62,53 @@ def test_run_recon_skips_http_probe_for_non_http_service(monkeypatch, allowlist)
 
     result = recon_agent.run_recon(allowlist, "127.0.0.1", 3000)
     assert result.open_services[0].service_name == "ssh"
+
+
+def test_run_recon_probes_http_when_nmap_mislabels_service(monkeypatch, allowlist):
+    """
+    Regression: nmap's port-table name for 3000 is "ppp", not "http". The
+    old positive http-name allowlist skipped the probe, so Juice Shop was
+    never fingerprinted. Anything not on the non-HTTP denylist must be probed.
+    """
+    def fake_scan_target(al, host, port=None, arguments="-sV -T4"):
+        return [ServiceFinding(port=3000, protocol="tcp", service_name="ppp")], 0.5
+
+    def fake_probe_http(al, host, port, scheme="http", timeout_seconds=5.0):
+        return ServiceFinding(port=port, protocol="tcp", service_name="http", banner="Juice Shop"), 0.2
+
+    monkeypatch.setattr(recon_agent, "scan_target", fake_scan_target)
+    monkeypatch.setattr(recon_agent, "probe_http", fake_probe_http)
+
+    result = recon_agent.run_recon(allowlist, "127.0.0.1", 3000)
+    assert result.open_services[0].banner == "Juice Shop"
+
+
+def test_scan_target_reads_results_keyed_by_resolved_ip(monkeypatch):
+    """
+    Regression: python-nmap keys results by resolved IP, so a hostname
+    target's findings live under the IP, not the input string. scan_target
+    must iterate all_hosts(), not look up by the host it was handed.
+    """
+    from tools import nmap_tool
+
+    class FakePortData(dict):
+        def all_protocols(self):
+            return ["tcp"]
+
+    class FakeScanner:
+        def scan(self, hosts, ports, arguments):
+            pass
+
+        def all_hosts(self):
+            return ["203.0.113.5"]  # resolved IP, not the hostname passed in
+
+        def __getitem__(self, host):
+            data = FakePortData()
+            data["tcp"] = {5000: {"state": "open", "name": "http"}}
+            return data
+
+    al = Allowlist([AllowedTarget(host="custom-idor-api.local", ports=(5000,), label="idor")])
+    monkeypatch.setattr(nmap_tool, "nmap", type("M", (), {"PortScanner": FakeScanner}))
+
+    findings, _ = nmap_tool.scan_target(al, "custom-idor-api.local", 5000)
+    assert [f.port for f in findings] == [5000]

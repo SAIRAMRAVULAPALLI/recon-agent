@@ -61,10 +61,15 @@ def scan_target(
     scanner.scan(hosts=host, ports=port_arg, arguments=arguments)
     duration = time.monotonic() - start
 
+    # python-nmap keys results by the RESOLVED address, not the host string
+    # we passed in -- so a hostname target ("custom-idor-api.local") shows up
+    # under its IP and `host in scanner.all_hosts()` is False, silently
+    # dropping every finding. We scan exactly one host, so iterate whatever
+    # host(s) nmap actually reported instead of looking up by input string.
     findings: list[ServiceFinding] = []
-    if host in scanner.all_hosts():
-        for proto in scanner[host].all_protocols():
-            for scanned_port, info in scanner[host][proto].items():
+    for scanned_host in scanner.all_hosts():
+        for proto in scanner[scanned_host].all_protocols():
+            for scanned_port, info in scanner[scanned_host][proto].items():
                 if info.get("state") != "open":
                     continue
                 findings.append(

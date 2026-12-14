@@ -27,7 +27,19 @@ from agents.state import ReconResult, ServiceFinding
 
 logger = logging.getLogger("agents.recon")
 
-_HTTP_LIKE_SERVICE_NAMES = {"http", "https", "http-proxy", "ssl/http"}
+# Services we never waste an HTTP probe on. Everything else gets probed --
+# including nmap's unreliable port-table guesses ("ppp" for 3000, "unknown",
+# etc.) that a positive http-name allowlist silently skipped, which is why
+# Juice Shop on 3000 was never fingerprinted. probe_http fails gracefully on
+# a non-HTTP port, so a wrong guess costs one capped GET, not a crash.
+# ponytail: static non-HTTP denylist, extend it if a target exposes many
+# odd non-HTTP services and the extra probes start to bite.
+_NON_HTTP_SERVICE_NAMES = {
+    "ssh", "ftp", "ftp-data", "telnet", "smtp", "smtps", "submission",
+    "imap", "imaps", "pop3", "pop3s", "domain", "dns", "ntp", "snmp",
+    "mysql", "postgresql", "redis", "mongodb", "rdp", "ms-wbt-server",
+    "vnc", "ldap", "ldaps", "microsoft-ds", "netbios-ssn", "rpcbind",
+}
 
 
 def run_recon(
@@ -58,7 +70,7 @@ def run_recon(
 
     http_services: list[ServiceFinding] = []
     for svc in services:
-        if svc.service_name.lower() in _HTTP_LIKE_SERVICE_NAMES:
+        if svc.service_name.lower() not in _NON_HTTP_SERVICE_NAMES:
             try:
                 enriched, http_duration = probe_http(allowlist, host, svc.port)
                 result.scan_duration_seconds += http_duration
@@ -86,3 +98,20 @@ def run_recon(
         host, len(result.open_services), len(result.errors),
     )
     return result
+
+
+def recon_node(state: dict, *, allowlist: Allowlist) -> dict:
+    """LangGraph node wrapper around run_recon.
+
+    Thin by design: run_recon owns the logic and stays unit-testable without
+    the graph; this just maps graph state -> run_recon args -> state update,
+    matching the keys scripts/run_recon.py reads back.
+    """
+    result = run_recon(allowlist, state["target_host"])
+    return {
+        "recon_open_ports": [s.port for s in result.open_services],
+        "recon_http_fingerprints": [
+            s.banner for s in result.open_services if s.banner
+        ],
+        "recon_errors": result.errors,
+    }

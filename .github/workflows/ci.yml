@@ -30,7 +30,7 @@ jobs:
       # are brought up as CI services, this step will start producing
       # real recon findings instead of caught nmap-not-found errors.
       - name: Eval suite
-        run: python eval/runner.py
+        run: python -m eval.runner
 
       - name: Upload scorecard
         uses: actions/upload-artifact@v4
