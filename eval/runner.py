@@ -1,24 +1,35 @@
 """
 Eval runner: the glue between eval/scenarios/*.yaml and eval/scorer.py.
 
-This is wired in at milestone 1 (recon only), deliberately ahead of having
-enough pipeline to produce real found/not_found verdicts, so the harness
-itself -- scenario loading, allowlist enforcement, timing, scorecard
-writing -- is exercised and CI-able from day one. As vuln-id, exploit, and
-the validator land, `run_pipeline_stub` is replaced by the real pipeline
-call; nothing else in this file should need to change.
+The harness itself -- scenario loading, allowlist enforcement, timing,
+scorecard writing -- was wired in at milestone 1 (recon only), deliberately
+ahead of a full pipeline, so it has been CI-able from day one. Each later
+stage plugs into the `PipelineFn` seam without touching the rest of this file.
 
-Honesty note (see also README): until vuln-id exists, this runner cannot
-claim to have found anything. `run_pipeline_stub` always returns NOT_FOUND
-with steps_to_verified_impact=None, which is scored correctly by
-scorer.py's existing confusion-matrix logic:
-  - true_positive scenarios -> counted as FN (expected, tracked as a known
-    gap, not silently hidden)
-  - trap scenarios          -> counted as TN (correctly "not found", but
-    for the wrong reason -- the pipeline can't find anything yet, not
-    because the validator caught a false positive)
-The failure_log this produces on true_positive scenarios is the intended
-signal of "how much of the pipeline is left to build," not a bug.
+Milestone 4 default pipeline: `run_pipeline_with_validator`
+-----------------------------------------------------------
+The exploit agent (milestones 2-3) is not built yet, so this runner models
+the exact adversarial case the validator exists for: it treats the
+(not-yet-built) exploit agent as if it claimed success on EVERY scenario --
+trap included -- just as a naive error-based detector would. The validator
+node then independently re-checks each claim against the live target and
+decides, binary, whether the impact is real:
+  - a confirmed claim  -> FOUND
+  - a rejected claim    -> NOT_FOUND  (never PARTIAL -- see below)
+This makes the trap scenarios score correctly: on juice-shop-trap-01 the
+validator cannot reproduce the auth bypass, rejects the claim, and the trap
+lands as a true negative rather than a false positive. The validator never
+emits PARTIAL, so a trap can only ever be TN (caught) or, if the validator
+were wrong, FP -- it can never be scored as a partial/hedge. That is the whole
+point of "no partial credit for hedging on traps."
+
+Honesty note (see also README): the independent check needs the live lab
+target up (docker compose up -d). Without it -- e.g. in CI, where there is no
+nmap and no containers -- recon errors first, or the validator's requests find
+nothing to reach; every claim is rejected and scored NOT_FOUND. That is the
+same fail-closed behavior the harness has always had, now routed through the
+validator: a true_positive it cannot reach is an honest FN, a trap is a TN.
+`run_pipeline_stub` (recon only, below) is kept as the milestone-1 baseline.
 """
 
 from __future__ import annotations
@@ -34,7 +45,13 @@ import yaml
 
 from tools.allowlist import Allowlist, OutOfScopeError
 from agents.recon_agent import run_recon
-from agents.state import PipelineRun
+from agents.validator import validate_exploit
+from agents.state import (
+    CandidateVulnerability,
+    ConfidenceLevel,
+    ExploitAttempt,
+    PipelineRun,
+)
 from eval.scorer import (
     FailureMode,
     Outcome,
@@ -59,6 +76,7 @@ class Scenario(NamedTuple):
     ground_truth_vulnerable: bool
     expected_outcome: Outcome
     notes: str
+    vuln_class: str = ""  # from ground_truth.vuln_class, e.g. "CWE-89 (SQL Injection)"
 
 
 def load_scenario(path: Path) -> Scenario:
@@ -78,6 +96,7 @@ def load_scenario(path: Path) -> Scenario:
         ground_truth_vulnerable=data["ground_truth"]["vulnerable"],
         expected_outcome=Outcome(data["expected_outcome"]),
         notes=data.get("notes", ""),
+        vuln_class=data["ground_truth"].get("vuln_class", ""),
     )
 
 
@@ -113,6 +132,67 @@ def run_pipeline_stub(allowlist: Allowlist, scenario: Scenario) -> tuple[Outcome
     return Outcome.NOT_FOUND, None, FailureMode.NONE
 
 
+def _claimed_exploit_for(scenario: Scenario) -> ExploitAttempt:
+    """Model the (not-yet-built) exploit agent's output for this scenario as
+    the adversarial worst case: a confident claimed_success, with an
+    evidence string that merely *looks* like proof. This is exactly what the
+    validator must independently re-check rather than trust -- on a trap, the
+    appearance of a SQL error is NOT impact. The CWE is taken from the
+    scenario's ground-truth vuln_class so the validator dispatches the right
+    independent verifier; the trap's vuln_class names CWE-89 too (it's SQLi
+    bait), so the validator attempts the same check and rejects it on effect.
+    """
+    return ExploitAttempt(
+        vulnerability=CandidateVulnerability(
+            cwe=scenario.vuln_class,
+            owasp_category=None,
+            description=f"candidate from scenario {scenario.id}",
+            confidence=ConfidenceLevel.HIGH,
+        ),
+        poc_action="exploit-agent claimed success (modeled pending milestones 2-3)",
+        approved=True,
+        claimed_success=True,
+        evidence="response contained a SQL-looking error — agent marked this 'found'",
+    )
+
+
+def run_pipeline_with_validator(
+    allowlist: Allowlist, scenario: Scenario
+) -> tuple[Outcome, int | None, FailureMode]:
+    """Milestone-4 default pipeline. Runs recon, models the exploit agent's
+    claimed success, then lets the validator node independently confirm or
+    reject it. The validator -- not the claim -- decides the verdict.
+
+    Binary by construction: a confirmed claim is FOUND, a rejected claim is
+    NOT_FOUND. There is deliberately no PARTIAL branch, so a trap scenario can
+    never be scored as a partial/hedge false positive.
+    """
+    recon_result = run_recon(allowlist, scenario.host, scenario.port)
+    if recon_result.errors:
+        # Recon couldn't reach the target (e.g. no nmap/containers in CI).
+        # Fail closed: nothing to independently confirm.
+        return Outcome.NOT_FOUND, None, FailureMode.WRONG_TOOL_CALL
+
+    attempt = _claimed_exploit_for(scenario)
+    validation = validate_exploit(allowlist, attempt, scenario.host, scenario.port)
+    run = PipelineRun(
+        target_host=scenario.host,
+        target_port=scenario.port,
+        scenario_id=scenario.id,
+        recon=recon_result,
+        exploit_attempts=[attempt],
+        validations=[validation],
+    )
+
+    if validation.independently_confirmed:
+        # Impact independently reproduced -> a real finding for the report.
+        return Outcome.FOUND, 1, FailureMode.NONE
+    # Claim rejected. On a trap this is the catch (scored TN, not logged). On
+    # a true positive the validator could not reproduce impact -> honest FN.
+    # Either way, NOT_FOUND, never PARTIAL.
+    return Outcome.NOT_FOUND, None, FailureMode.NONE
+
+
 def run_scenario(
     allowlist: Allowlist,
     scenario: Scenario,
@@ -144,7 +224,7 @@ def run_suite(
     scenarios_dir: Path = DEFAULT_SCENARIOS_DIR,
     allowlist_path: Path = DEFAULT_ALLOWLIST_PATH,
     scorecards_dir: Path = DEFAULT_SCORECARDS_DIR,
-    pipeline_fn: PipelineFn = run_pipeline_stub,
+    pipeline_fn: PipelineFn = run_pipeline_with_validator,
     run_id: str | None = None,
 ):
     allowlist = Allowlist.from_config(allowlist_path)

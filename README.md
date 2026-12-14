@@ -52,21 +52,29 @@ allowlist first.
 | 1. Docker lab + Recon agent | **In progress** — recon agent + tool wrappers built and unit-tested; docker-compose targets defined |
 | 2. Vuln-ID agent | Not started |
 | 3. Exploit agent (approval-gated) | Not started |
-| 4. Validator node | Not started |
+| 4. Validator node | **Done** — independent differential re-verification (`agents/validator.py`), wired as the eval runner's default pipeline; traps score as true negatives, no partial/hedge path |
 | 5. Eval harness wired into CI | **Done ahead of schedule** — see below |
 | 6. React consultant UI | Not started |
 | 7. TypeScript API layer | Not started |
 
-**Note on eval harness sequencing:** the eval runner (`eval/runner.py`) is
-wired in now, at milestone 1, rather than after the full pipeline exists.
-Until vuln-id/exploit/validator are built, it cannot claim to find anything
-real — `run_pipeline_stub` always returns `not_found`, which the scorer
-correctly counts as a false negative on true-positive scenarios (a tracked,
-visible gap) and a true negative on trap scenarios (right answer, wrong
-reason). This keeps the harness itself — scenario loading, allowlist
-enforcement, scorecard generation, CI gating — proven correct from day one,
-so later milestones only have to swap in real pipeline logic, not debug the
-harness at the same time.
+**Note on eval harness sequencing:** the eval runner (`eval/runner.py`) was
+wired in at milestone 1, ahead of the full pipeline, so the harness itself —
+scenario loading, allowlist enforcement, scorecard generation, CI gating —
+has been proven correct from day one; later milestones swap in real pipeline
+logic without debugging the harness at the same time.
+
+As of milestone 4 the runner's default pipeline is `run_pipeline_with_validator`:
+since the exploit agent (milestones 2–3) doesn't exist yet, it models the
+adversarial worst case — the exploit agent *claims success on every scenario,
+trap included* — and lets the validator node independently re-check each
+claim. A confirmed claim scores `found`, a rejected one `not_found`; there is
+no `partial` branch, so a trap can only ever be a true negative (caught) or,
+if the validator were wrong, a false positive — never a partial/hedge. The
+independent re-check needs the live lab target up (`docker compose up -d`);
+without it (e.g. in CI, no nmap/containers) every claim is rejected and scored
+`not_found`, i.e. a true negative on traps and an honest false negative on
+true positives. `run_pipeline_stub` (recon only) is kept as the milestone-1
+baseline.
 
 ## Running it
 
