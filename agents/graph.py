@@ -15,6 +15,7 @@ from functools import partial
 from langgraph.graph import END, StateGraph
 
 from agents.recon_agent import recon_node
+from agents.vuln_id_agent import vuln_id_node
 from agents.state import RunState
 from tools.allowlist import Allowlist
 
@@ -28,6 +29,13 @@ def build_graph(allowlist: Allowlist):
     """
     graph = StateGraph(RunState)
     graph.add_node("recon", partial(recon_node, allowlist=allowlist))
+    # Milestone 2: vuln-ID reads recon's structured services off the channel
+    # and proposes candidate_vulns. It makes no tool/network calls, so unlike
+    # recon it needs no allowlist bound into it. Exploit/validator are not
+    # wired yet -- exploit needs an ApprovalGate injected (a later milestone),
+    # so the graph stops at vuln-ID for now.
+    graph.add_node("vuln_id", vuln_id_node)
     graph.set_entry_point("recon")
-    graph.add_edge("recon", END)
+    graph.add_edge("recon", "vuln_id")
+    graph.add_edge("vuln_id", END)
     return graph.compile()

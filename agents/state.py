@@ -28,6 +28,10 @@ class RunState(TypedDict, total=False):
     recon_open_ports: list[int]
     recon_http_fingerprints: list[str]
     recon_errors: list[str]
+    # recon_node also publishes the structured ServiceFinding list (not just
+    # the port/fingerprint primitives above) so the vuln-ID node can map on
+    # product/banner/port rather than re-parsing strings. Milestone 2+.
+    recon_services: list[ServiceFinding]
     # Milestone 2+ (vuln-ID) populates candidate_vulns; milestone 3 (exploit)
     # reads them and populates exploit_attempts. Both hold dataclass instances
     # (CandidateVulnerability / ExploitAttempt), not primitives.
