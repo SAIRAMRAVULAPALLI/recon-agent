@@ -37,6 +37,20 @@ class RunState(TypedDict, total=False):
     # (CandidateVulnerability / ExploitAttempt), not primitives.
     candidate_vulns: list["CandidateVulnerability"]
     exploit_attempts: list["ExploitAttempt"]
+    # Milestone 4 (validator) populates validations from exploit_attempts; the
+    # report agent reads them. independently_confirmed on each is set by the
+    # validator's deterministic differential re-check, never by an LLM.
+    validations: list["ValidationResult"]
+    # Final Markdown report produced by the report agent.
+    report: str
+    # Advisory, LLM-written narratives -- never a trust decision. The report
+    # agent surfaces these; routing and the security gates ignore them entirely.
+    orchestrator_plan: str
+    recon_reasoning: str
+    vuln_id_reasoning: str
+    exploit_reasoning: str
+    # Bounded-retry counter owned by the orchestrator/recon pair.
+    recon_attempts: int
 
 
 class ConfidenceLevel(str, Enum):

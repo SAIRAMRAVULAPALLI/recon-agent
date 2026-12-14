@@ -23,9 +23,28 @@ import logging
 from tools.allowlist import Allowlist
 from tools.nmap_tool import scan_target
 from tools.http_probe import probe_http
+from agents.llm import LLMClient
 from agents.state import ReconResult, ServiceFinding
 
 logger = logging.getLogger("agents.recon")
+
+# Advisory-only: the LLM interprets the attack surface for the report. It never
+# decides which target to scan (the allowlist does) -- see agents/llm.py.
+_RECON_SYSTEM = (
+    "You are the recon agent in an offensive-security pipeline against self-hosted "
+    "lab containers. Given the services discovered on an allowlisted target, give a "
+    "2-3 sentence read of the attack surface and which services look most worth "
+    "investigating. Advisory only -- you choose no targets and run no tools."
+)
+
+
+def _recon_prompt(result: ReconResult) -> str:
+    svc_lines = "\n".join(
+        f"  - port {s.port}/{s.protocol} {s.service_name} "
+        f"product={s.product!r} banner={s.banner!r}"
+        for s in result.open_services
+    ) or "  (no open services)"
+    return f"Target: {result.target_host} ({result.target_label})\nServices:\n{svc_lines}"
 
 # Services we never waste an HTTP probe on. Everything else gets probed --
 # including nmap's unreliable port-table guesses ("ppp" for 3000, "unknown",
@@ -100,15 +119,17 @@ def run_recon(
     return result
 
 
-def recon_node(state: dict, *, allowlist: Allowlist) -> dict:
+def recon_node(state: dict, *, allowlist: Allowlist, llm: LLMClient | None = None) -> dict:
     """LangGraph node wrapper around run_recon.
 
     Thin by design: run_recon owns the logic and stays unit-testable without
     the graph; this just maps graph state -> run_recon args -> state update,
-    matching the keys scripts/run_recon.py reads back.
+    matching the keys scripts/run_recon.py reads back. ``llm`` adds an advisory
+    attack-surface read for the report; it never changes what gets scanned.
+    ``recon_attempts`` is incremented so the orchestrator can bound retries.
     """
-    result = run_recon(allowlist, state["target_host"])
-    return {
+    result = run_recon(allowlist, state["target_host"], state.get("target_port"))
+    update = {
         "recon_open_ports": [s.port for s in result.open_services],
         "recon_http_fingerprints": [
             s.banner for s in result.open_services if s.banner
@@ -117,4 +138,10 @@ def recon_node(state: dict, *, allowlist: Allowlist) -> dict:
         # Structured findings for the vuln-ID node downstream. The primitive
         # lists above stay as-is so scripts/run_recon.py keeps working.
         "recon_services": result.open_services,
+        "recon_attempts": state.get("recon_attempts", 0) + 1,
     }
+    if llm is not None:
+        reasoning = llm.reason(system=_RECON_SYSTEM, user=_recon_prompt(result))
+        if reasoning:
+            update["recon_reasoning"] = reasoning
+    return update
