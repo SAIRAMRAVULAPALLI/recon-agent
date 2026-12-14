@@ -15,6 +15,7 @@ from functools import partial
 from langgraph.graph import END, StateGraph
 
 from agents.recon_agent import recon_node
+from agents.vuln_id_agent import vuln_id_node
 from agents.state import RunState
 from tools.allowlist import Allowlist
 
@@ -25,9 +26,14 @@ def build_graph(allowlist: Allowlist):
     The allowlist is bound at graph-build time (not loaded fresh inside a
     node) so a compiled graph has one fixed scope for its whole lifetime —
     no path by which a node could load a different, looser config mid-run.
+
+    Milestone 2: recon → vuln_id → END.
+    Later milestones extend with exploit → validator → report nodes.
     """
     graph = StateGraph(RunState)
     graph.add_node("recon", partial(recon_node, allowlist=allowlist))
+    graph.add_node("vuln_id", partial(vuln_id_node, allowlist=allowlist))
     graph.set_entry_point("recon")
-    graph.add_edge("recon", END)
+    graph.add_edge("recon", "vuln_id")
+    graph.add_edge("vuln_id", END)
     return graph.compile()

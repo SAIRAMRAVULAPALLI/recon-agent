@@ -17,16 +17,22 @@ from typing import TypedDict
 
 
 class RunState(TypedDict, total=False):
-    """LangGraph channel state for the milestone-1 recon-only graph.
+    """LangGraph channel state for the pipeline graph.
 
-    total=False: the entry point only sets ``target_host``; the recon node
-    fills in the rest. Later milestones add their own keys here.
+    total=False: the entry point only sets ``target_host``; each node fills
+    in its own keys. Keys are added here as milestones land:
+      - Milestone 1: recon_* keys
+      - Milestone 2: recon_result (full object for vuln-id), vuln_candidates
     """
 
     target_host: str
+    # Milestone 1 — recon stage
     recon_open_ports: list[int]
     recon_http_fingerprints: list[str]
     recon_errors: list[str]
+    recon_result: "ReconResult"  # full result object passed to vuln-id node
+    # Milestone 2 — vuln-ID stage
+    vuln_candidates: list[dict]  # serialized CandidateVulnerability records
 
 
 class ConfidenceLevel(str, Enum):
