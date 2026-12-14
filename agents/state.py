@@ -24,9 +24,15 @@ class RunState(TypedDict, total=False):
     """
 
     target_host: str
+    target_port: int | None
     recon_open_ports: list[int]
     recon_http_fingerprints: list[str]
     recon_errors: list[str]
+    # Milestone 2+ (vuln-ID) populates candidate_vulns; milestone 3 (exploit)
+    # reads them and populates exploit_attempts. Both hold dataclass instances
+    # (CandidateVulnerability / ExploitAttempt), not primitives.
+    candidate_vulns: list["CandidateVulnerability"]
+    exploit_attempts: list["ExploitAttempt"]
 
 
 class ConfidenceLevel(str, Enum):
