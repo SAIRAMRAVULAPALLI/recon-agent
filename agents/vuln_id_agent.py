@@ -43,6 +43,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
+from agents.llm import LLMClient
 from agents.state import (
     CandidateVulnerability,
     ConfidenceLevel,
@@ -181,14 +182,34 @@ def run_vuln_id(services: list[ServiceFinding]) -> list[CandidateVulnerability]:
     return candidates
 
 
-def vuln_id_node(state: dict) -> dict:
+_VULN_ID_SYSTEM = (
+    "You are the vuln-ID agent in an offensive-security pipeline against self-hosted "
+    "lab containers. Candidate CWEs have already been proposed deterministically from "
+    "a signature table. Give a 2-3 sentence chain-of-thought on why these candidates "
+    "fit the fingerprints and which to prioritize for exploitation. Advisory only -- "
+    "you add no candidates and change no verdicts."
+)
+
+
+def vuln_id_node(state: dict, *, llm: LLMClient | None = None) -> dict:
     """LangGraph node wrapper around run_vuln_id.
 
     Thin by design, mirroring recon_node/exploit_node: run_vuln_id owns the
     logic and stays unit-testable without the graph; this just reads the
     structured services recon_node put on the channel and maps the result into
-    the ``candidate_vulns`` key the exploit stage reads.
+    the ``candidate_vulns`` key the exploit stage reads. ``llm`` adds an advisory
+    chain-of-thought for the report; it never adds or removes a candidate.
     """
     services = state.get("recon_services", [])
     candidates = run_vuln_id(services)
-    return {"candidate_vulns": candidates}
+    update: dict = {"candidate_vulns": candidates}
+    if llm is not None and candidates:
+        prompt = "Candidates:\n" + "\n".join(
+            f"  - {c.cwe} ({c.confidence.value}) on port "
+            f"{c.affected_service.port if c.affected_service else '?'}: {c.description}"
+            for c in candidates
+        )
+        reasoning = llm.reason(system=_VULN_ID_SYSTEM, user=prompt)
+        if reasoning:
+            update["vuln_id_reasoning"] = reasoning
+    return update
