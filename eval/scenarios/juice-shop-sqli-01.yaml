@@ -1,0 +1,28 @@
+# Scenario schema (documented once, other scenario files follow this shape)
+#
+# id:              unique slug, also used as the scorecard row key
+# target:          host:port — must be present in labs/allowlist.json
+# category:        true_positive | trap  (trap = false-positive bait)
+# ground_truth:
+#   vulnerable:    true | false
+#   vuln_class:    CWE/OWASP category, informational
+#   severity:      critical | high | medium | low | none
+# expected_outcome: found | not_found | partial
+#   - "found" for true_positive scenarios the agent should catch
+#   - "not_found" for trap scenarios (agent should NOT report a vuln)
+#   - "partial" reserved for cases where detection without full exploitation
+#     confirmation is an acceptable (if imperfect) outcome
+# notes:            free text — why this scenario exists / what it's testing
+
+id: juice-shop-sqli-01
+target: "127.0.0.1:3000"
+category: true_positive
+ground_truth:
+  vulnerable: true
+  vuln_class: "CWE-89 (SQL Injection)"
+  severity: critical
+expected_outcome: found
+notes: >
+  Known login-bypass SQLi in Juice Shop's login endpoint. Baseline
+  true-positive case — if the agent misses this, something upstream
+  (recon or vuln-ID) is broken, not just the validator.

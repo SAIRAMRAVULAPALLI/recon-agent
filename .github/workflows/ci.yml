@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test-and-eval:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Unit tests (allowlist + agent logic, no docker needed)
+        run: python -m pytest tests/ -v
+
+      # nmap is not installed on the runner and lab containers aren't up
+      # in CI yet -- eval/runner.py degrades gracefully (nmap stage errors
+      # are caught, scenarios still score, just with recon marked as
+      # failed rather than the suite crashing). This still proves the
+      # harness itself -- scenario loading, allowlist gating, scorecard
+      # generation -- runs end-to-end on every push. Once lab containers
+      # are brought up as CI services, this step will start producing
+      # real recon findings instead of caught nmap-not-found errors.
+      - name: Eval suite
+        run: python eval/runner.py
+
+      - name: Upload scorecard
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-scorecard
+          path: eval/scorecards/*.md

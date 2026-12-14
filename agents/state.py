@@ -1,0 +1,92 @@
+"""
+Shared state schema for the recon-to-report LangGraph pipeline.
+
+Only the recon stage is implemented so far. The dataclasses below cover the
+full pipeline (recon -> vuln-id -> exploit -> validator -> report) up front
+so each later milestone extends this state rather than redesigning it, and
+so the eval runner has a stable shape to serialize regardless of how much
+of the pipeline exists yet.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from enum import Enum
+
+
+class ConfidenceLevel(str, Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+@dataclass
+class ServiceFinding:
+    """A single open port + fingerprinted service, from the recon stage."""
+
+    port: int
+    protocol: str  # "tcp" | "udp"
+    service_name: str  # e.g. "http", "ssl/http"
+    product: str | None = None  # e.g. "Node.js Express"
+    version: str | None = None
+    banner: str | None = None  # raw banner/header text, truncated
+
+
+@dataclass
+class ReconResult:
+    target_host: str
+    target_label: str  # human-readable label from the allowlist entry
+    open_services: list[ServiceFinding] = field(default_factory=list)
+    scan_started_at: str = field(
+        default_factory=lambda: datetime.now(timezone.utc).isoformat()
+    )
+    scan_duration_seconds: float = 0.0
+    raw_tool_output: dict[str, str] = field(default_factory=dict)
+    errors: list[str] = field(default_factory=list)
+
+
+@dataclass
+class CandidateVulnerability:
+    """Populated by the (not-yet-built) vuln-id agent."""
+
+    cwe: str  # e.g. "CWE-89"
+    owasp_category: str | None
+    description: str
+    confidence: ConfidenceLevel
+    affected_service: ServiceFinding | None = None
+
+
+@dataclass
+class ExploitAttempt:
+    """Populated by the (not-yet-built) exploit agent."""
+
+    vulnerability: CandidateVulnerability
+    poc_action: str
+    approved: bool  # human/policy approval gate result
+    claimed_success: bool | None = None  # None until attempted
+    evidence: str | None = None
+
+
+@dataclass
+class ValidationResult:
+    """Populated by the (not-yet-built) validator node."""
+
+    exploit_attempt: ExploitAttempt
+    independently_confirmed: bool
+    validation_method: str
+    notes: str = ""
+
+
+@dataclass
+class PipelineRun:
+    """Top-level state threaded through the LangGraph pipeline for one target."""
+
+    target_host: str
+    target_port: int | None
+    scenario_id: str | None = None  # set when run from the eval harness
+    recon: ReconResult | None = None
+    candidate_vulns: list[CandidateVulnerability] = field(default_factory=list)
+    exploit_attempts: list[ExploitAttempt] = field(default_factory=list)
+    validations: list[ValidationResult] = field(default_factory=list)
+    report: str | None = None

@@ -1,0 +1,17 @@
+# Core agent orchestration
+langgraph>=0.2.0
+langchain-core>=0.3.0
+anthropic>=0.40.0
+
+# Recon tooling
+python-nmap>=0.7.1
+
+# Eval harness
+pyyaml>=6.0
+
+# Testing / CI
+pytest>=8.0.0
+pytest-mock>=3.14.0
+
+# Config
+python-dotenv>=1.0.1

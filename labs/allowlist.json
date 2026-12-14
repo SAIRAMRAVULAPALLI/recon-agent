@@ -1,0 +1,7 @@
+{
+  "targets": [
+    {"host": "127.0.0.1", "ports": [3000], "label": "juice-shop"},
+    {"host": "127.0.0.1", "ports": [8080], "label": "dvwa"},
+    {"host": "custom-idor-api.local", "ports": [5000], "label": "custom-idor-api"}
+  ]
+}

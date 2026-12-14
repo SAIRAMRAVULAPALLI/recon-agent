@@ -1,0 +1,34 @@
+version: "3.8"
+
+# Lab targets for the recon-to-report agent. Every host:port here MUST have
+# a matching entry in labs/allowlist.json — the allowlist is the source of
+# truth for scope, this file just runs the containers.
+#
+# Bring up: docker compose up -d
+# Tear down: docker compose down
+
+services:
+  juice-shop:
+    image: bkimminich/juice-shop:latest
+    container_name: lab-juice-shop
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+
+  dvwa:
+    image: vulnerables/web-dvwa:latest
+    container_name: lab-dvwa
+    ports:
+      - "8080:80"
+    restart: unless-stopped
+
+  # custom-idor-api: placeholder for the custom-built IDOR target referenced
+  # in labs/allowlist.json. Build context lands in labs/custom-targets/ once
+  # that service exists; left commented until then so `docker compose up`
+  # doesn't fail on a missing Dockerfile.
+  # custom-idor-api:
+  #   build: ./labs/custom-targets/idor-api
+  #   container_name: lab-custom-idor-api
+  #   ports:
+  #     - "5000:5000"
+  #   restart: unless-stopped
